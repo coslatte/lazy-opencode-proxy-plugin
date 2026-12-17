@@ -58,7 +58,7 @@ There is no interactive authentication, proxy connectivity testing in `sync`, sc
 
 ## Public proxy pool
 
-The optional `free-pool` subcommand adapts, with permission, a script shared by @sataros221. It downloads public HTTP proxy lists, tests them concurrently over HTTPS, and writes the proxies that respond:
+The optional `free-pool` subcommand downloads public HTTP proxy lists, tests them concurrently over HTTPS, and writes the proxies that respond:
 
 ```sh
 webshare-opencode free-pool
