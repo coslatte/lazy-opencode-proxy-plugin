@@ -1,10 +1,10 @@
 # webshare-opencode
 
-CLI local para sincronizar la lista de proxies de Webshare con el plugin [opencode-free-proxy-router](https://github.com/shukoilab/opencode-free-proxy-router). Requiere Python 3.11 o superior.
+A local CLI that synchronizes Webshare proxies with the [opencode-free-proxy-router](https://github.com/shukoilab/opencode-free-proxy-router) plugin. Requires Python 3.11 or newer.
 
-## Instalación
+## Installation
 
-Desde una copia del proyecto:
+From a checkout of this project:
 
 ```sh
 python3 -m venv .venv
@@ -12,19 +12,19 @@ python3 -m venv .venv
 python -m pip install .
 ```
 
-Para ejecutar las pruebas: `python -m pip install '.[test]'` y `pytest`.
+To run the tests, install `python -m pip install '.[test]'` and run `pytest`.
 
 ## API key
 
-Crea una API key en el panel de Webshare y expórtala en el entorno de la sesión. No pases la clave como argumento:
+Create an API key in the Webshare dashboard and export it in your shell. Do not pass the key as a command-line argument:
 
 ```sh
-export WEBSHARE_API_KEY='tu-clave'
+export WEBSHARE_API_KEY='your-key'
 ```
 
-El nombre puede cambiarse con `--api-key-env NOMBRE`. La herramienta no imprime ni persiste la API key. Las credenciales de cada proxy sí se escriben en el JSON del plugin, que se crea con permisos `0600`; limita el acceso al directorio de configuración.
+Use `--api-key-env NAME` to select a different environment variable. The tool does not print or persist the API key. Proxy credentials are written to the plugin's JSON configuration, which is created with `0600` permissions; restrict access to the configuration directory.
 
-## Uso
+## Usage
 
 ```sh
 webshare-opencode sync
@@ -37,37 +37,37 @@ webshare-opencode sync --help
 webshare-opencode free-pool --help
 ```
 
-El destino Linux por defecto es `$XDG_CONFIG_HOME/opencode/free-proxy-router.json`, o `~/.config/opencode/free-proxy-router.json` si `XDG_CONFIG_HOME` no está definido. `--dry-run` obtiene la lista y resume la operación sin escribir. `--check` consulta la API y valida el JSON local sin modificarlo. `--show-proxies` revela expresamente las URLs completas, incluidas las credenciales.
+The default Linux destination is `$XDG_CONFIG_HOME/opencode/free-proxy-router.json`, or `~/.config/opencode/free-proxy-router.json` when `XDG_CONFIG_HOME` is unset. `--dry-run` fetches the list and summarizes the proposed update without writing. `--check` queries the API and validates the local JSON without changing it. `--show-proxies` explicitly reveals the full URLs, including credentials.
 
-Una salida normal es similar a:
+Example normal output:
 
 ```text
-Configuración sincronizada: /home/usuario/.config/opencode/free-proxy-router.json
-Proxies: 25 | modo Webshare: direct
+Configuration synchronized: /home/user/.config/opencode/free-proxy-router.json
+Proxies: 25 | Webshare mode: direct
 ```
 
-## Datos y limitaciones
+## Webshare data and limitations
 
-Se utiliza el endpoint oficial `GET https://proxy.webshare.io/api/v2/proxy/list/`, autenticado mediante `Authorization: Token <API key>`. Se sigue el enlace `next` hasta la última página y se valida contra `count` antes de modificar el archivo. La API pagina por `page`/`page_size`; Webshare documenta límite de 60 solicitudes por minuto para listas de proxies y pide esperar 60 segundos tras HTTP 429. La sincronización manual realiza una petición por página.
+The CLI uses the official `GET https://proxy.webshare.io/api/v2/proxy/list/` endpoint, authenticated with `Authorization: Token <API key>`. It follows each `next` link and validates the result count before changing the file. The API paginates using `page` and `page_size`; Webshare documents a limit of 60 proxy-list requests per minute and asks clients to wait 60 seconds after HTTP 429. Manual synchronization sends one request per page.
 
-El modo predeterminado `direct` convierte los campos documentados `username`, `password`, `proxy_address` y `port` en `http://usuario:contraseña@host:puerto`, codificando usuario y contraseña como componentes URL. Para planes que requieran `backbone`, selecciónalo explícitamente con `--mode backbone`. En ambos modos el plugin recibe URLs HTTP. No se comprueba la conectividad de los proxies.
+The default `direct` mode converts the documented `username`, `password`, `proxy_address`, and `port` fields into `http://username:password@host:port`, URL-encoding the username and password components. Select `--mode backbone` for plans that require backbone mode. Both modes produce HTTP proxy URLs for the plugin. The tool does not test proxy connectivity.
 
-El archivo existente debe ser un objeto JSON válido. Solo se actualiza `httpProxies`; todas las otras opciones, incluido `httpProxy`, se conservan. El plugin documenta `httpProxy` como requerido salvo cuando existe `httpProxies`, así que la lista se configura sin cambiar ese campo. Si falta el archivo, se crea `httpProxies` junto con los valores predeterminados documentados (`alwaysOnProxy: false`, `maxRetries: 8`, `backoffMs: 1000`, `maxBackoffMs: 15000`). Una lista vacía, una respuesta incompleta o un error detienen la operación sin reemplazar el archivo existente. La escritura usa un temporal del mismo directorio y reemplazo atómico; conserva los permisos del archivo preexistente.
+An existing configuration must be a valid JSON object. Only `httpProxies` is updated; all other options, including `httpProxy`, are preserved. The plugin documents `httpProxy` as required only when `httpProxies` is absent, so the pool is configured without changing that field. If the file does not exist, it is created with `httpProxies` and the plugin's documented defaults (`alwaysOnProxy: false`, `maxRetries: 8`, `backoffMs: 1000`, `maxBackoffMs: 15000`). An empty list, incomplete response, or error stops the update without replacing the existing file. Writes use a temporary file in the same directory and an atomic replacement; existing file permissions are preserved.
 
-No hay autenticación interactiva, sondeo a través de los proxies, tareas programadas ni actualización automática. El comando asume Linux para la ruta predeterminada; usa `--config-dir` en otros entornos.
+There is no interactive authentication, proxy connectivity testing in `sync`, scheduled task, or automatic refresh. The default config path assumes Linux; use `--config-dir` on other platforms.
 
-## Pool de proxies públicos
+## Public proxy pool
 
-El subcomando opcional `free-pool` adapta con permiso el script compartido por @sataros221. Descarga fuentes públicas de proxies HTTP, los prueba en paralelo por HTTPS y escribe los que responden:
+The optional `free-pool` subcommand adapts, with permission, a script shared by @sataros221. It downloads public HTTP proxy lists, tests them concurrently over HTTPS, and writes the proxies that respond:
 
 ```sh
 webshare-opencode free-pool
 webshare-opencode free-pool --min-working 8 --timeout 6
 webshare-opencode free-pool --test-url https://api.github.com/zen
-webshare-opencode free-pool --out ./mi-config.json
+webshare-opencode free-pool --out ./my-config.json
 webshare-opencode free-pool --list-only
 ```
 
-Este modo es independiente de `sync` y no requiere API key. Exige alcanzar `--min-working` (6 por defecto); si no, conserva el archivo. Modifica solo `httpProxies`, conserva `httpProxy` y las demás opciones, y usa escritura atómica con permisos restrictivos para archivos nuevos. `--list-only` imprime las direcciones públicas comprobadas y no escribe la configuración.
+This mode is separate from `sync` and does not require an API key. It requires the requested `--min-working` count (6 by default); otherwise it leaves the file unchanged. It updates only `httpProxies`, preserves `httpProxy` and other settings, and uses atomic writes with restrictive permissions for new files. `--list-only` prints the verified public proxy addresses without writing the configuration.
 
-Los proxies públicos son operados por terceros y no son confiables. El probe envía una petición GET sin credenciales a `https://api.github.com/zen` por cada proxy candidato; aunque verifica TLS, el operador ve la IP de salida y el destino de conexión. Cambia `--test-url` solo por un endpoint que controles o en el que confíes. No uses este pool para tráfico privado. No se programa ninguna ejecución automática.
+Public proxies are operated by third parties and are untrusted. The probe sends a credential-free GET request to `https://api.github.com/zen` through each candidate proxy. TLS is verified, but the proxy operator can see your exit IP and connection destination. Change `--test-url` only to an endpoint you control or trust. Do not use this pool for private traffic. The tool does not schedule automatic runs.
