@@ -253,9 +253,13 @@ class ProxyApp(App[None]):
                 "sync-check": "check",
                 "sync-write": "write",
             }[button_id]
-            api_key = self.query_one("#api-key", Input).value.strip()
+            api_key = self.query_one("#api-key", Input).value.strip() or os.environ.get("WEBSHARE_API_KEY", "").strip()
             if not api_key:
-                self._show_result("sync", "Enter a Webshare API key or set WEBSHARE_API_KEY.", error=True)
+                self._show_result(
+                    "sync",
+                    "This TUI process cannot see WEBSHARE_API_KEY. Enter it above or launch from a shell where it is exported.",
+                    error=True,
+                )
                 return
             mode_value = self.query_one("#sync-mode", Select).value
             values = {
