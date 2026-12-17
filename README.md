@@ -1,6 +1,6 @@
 # lazy-opencode-proxy-plugin
 
-`webshare-opencode` synchronizes Webshare proxies into the configuration file used by the [opencode-free-proxy-router](https://github.com/shukoilab/opencode-free-proxy-router) OpenCode plugin. The `sync` command connects to Webshare. The separate `free-pool` command can collect and check public HTTP proxies.
+`lazy-opencode-proxy` is the Textual app for managing proxies used by the [opencode-free-proxy-router](https://github.com/shukoilab/opencode-free-proxy-router) OpenCode plugin. Launch it with `uv run lazy-opencode-proxy`. The `webshare-opencode` CLI provides the same Webshare synchronization and public-pool commands without the TUI.
 
 Requires Python 3.11 or newer. This repository uses [uv](https://docs.astral.sh/uv/) to create the environment and install the project and its dependencies.
 
@@ -38,6 +38,14 @@ Windows PowerShell:
 ```powershell
 $env:WEBSHARE_API_KEY = 'your-key'
 ```
+
+Start the TUI from the same terminal session where you set the variable:
+
+```console
+uv run lazy-opencode-proxy
+```
+
+The TUI reads `WEBSHARE_API_KEY` from its process environment. A shell variable that was not exported, a `.env` file, or a key configured in OpenCode is not loaded automatically. If the masked API-key field is empty, the TUI did not inherit the variable; enter the key in that field or close the TUI and relaunch it from a shell where the variable is exported. The key is not saved by the TUI.
 
 ## Install and configure the router
 
