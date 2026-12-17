@@ -26,20 +26,20 @@ def proxy_url(proxy: dict[str, object]) -> str:
         address, port = proxy["proxy_address"], proxy["port"]
         username, password = proxy["username"], proxy["password"]
     except KeyError as exc:
-        raise SyncError("Webshare devolvió un proxy sin los campos necesarios.") from exc
+        raise SyncError("Webshare returned a proxy missing required fields.") from exc
     if not isinstance(address, str) or not address or any(ch in address for ch in "/@?#"):
-        raise SyncError("Webshare devolvió una dirección de proxy inválida.")
+        raise SyncError("Webshare returned an invalid proxy address.")
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
-        raise SyncError("Webshare devolvió un puerto de proxy inválido.")
+        raise SyncError("Webshare returned an invalid proxy port.")
     if not isinstance(username, str) or not username or not isinstance(password, str):
-        raise SyncError("Webshare devolvió credenciales de proxy inválidas.")
+        raise SyncError("Webshare returned invalid proxy credentials.")
     return f"http://{quote(username, safe='')}:{quote(password, safe='')}@{address}:{port}"
 
 
 def fetch_proxies(api_key: str, mode: str = "direct", *, client: httpx.Client | None = None) -> list[str]:
     """Fetch every page from Webshare and return sorted, unique HTTP proxy URLs."""
     if not api_key:
-        raise SyncError("La clave API está vacía.")
+        raise SyncError("The API key is empty.")
     own_client = client is None
     session = client or httpx.Client(timeout=TIMEOUT, follow_redirects=False)
     url: str | None = API_URL
@@ -52,46 +52,46 @@ def fetch_proxies(api_key: str, mode: str = "direct", *, client: httpx.Client | 
             page_url = urljoin(API_URL, url)
             parsed, root = urlsplit(page_url), urlsplit(API_URL)
             if (parsed.scheme, parsed.netloc, parsed.path) != (root.scheme, root.netloc, root.path):
-                raise SyncError("Webshare devolvió un enlace de paginación fuera del endpoint oficial.")
+                raise SyncError("Webshare returned a pagination link outside the official endpoint.")
             if page_url in seen_pages:
-                raise SyncError("Webshare devolvió una paginación repetida o circular.")
+                raise SyncError("Webshare returned repeated or circular pagination.")
             seen_pages.add(page_url)
             try:
                 response = session.get(page_url, params=params, headers={
                     "Authorization": f"Token {api_key}", "Accept": "application/json"
                 })
             except httpx.TimeoutException as exc:
-                raise SyncError("Tiempo de espera agotado al consultar Webshare.") from exc
+                raise SyncError("Timed out while querying Webshare.") from exc
             except httpx.RequestError as exc:
-                raise SyncError("No se pudo conectar con la API de Webshare.") from exc
+                raise SyncError("Could not connect to the Webshare API.") from exc
             if response.status_code in (401, 403):
-                raise SyncError("Webshare rechazó la API key o no permite acceder a esta lista (HTTP 401/403).")
+                raise SyncError("Webshare rejected the API key or denied access to this list (HTTP 401/403).")
             if response.status_code == 429:
-                raise SyncError("Webshare aplicó el límite de solicitudes (HTTP 429); espera 60 segundos y vuelve a intentar.")
+                raise SyncError("Webshare rate limited the request (HTTP 429); wait 60 seconds and try again.")
             if not 200 <= response.status_code < 300:
-                raise SyncError(f"La API de Webshare respondió con HTTP {response.status_code}.")
+                raise SyncError(f"The Webshare API returned HTTP {response.status_code}.")
             try:
                 payload = response.json()
             except ValueError as exc:
-                raise SyncError("Webshare devolvió una respuesta que no es JSON válido.") from exc
+                raise SyncError("Webshare returned a response that is not valid JSON.") from exc
             if not isinstance(payload, dict):
-                raise SyncError("Webshare devolvió una respuesta JSON con formato inesperado.")
+                raise SyncError("Webshare returned JSON in an unexpected format.")
             count, rows, next_url = payload.get("count"), payload.get("results"), payload.get("next")
             if isinstance(count, bool) or not isinstance(count, int) or count < 0:
-                raise SyncError("Webshare devolvió un recuento de resultados inválido.")
+                raise SyncError("Webshare returned an invalid result count.")
             if expected_count is None:
                 expected_count = count
             elif expected_count != count:
-                raise SyncError("El total cambió durante la paginación; no se actualizará el archivo.")
+                raise SyncError("The result count changed during pagination; the file will not be updated.")
             if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
-                raise SyncError("Webshare devolvió una página incompleta o malformada.")
+                raise SyncError("Webshare returned an incomplete or malformed page.")
             proxies.extend(proxy_url(row) for row in rows)
             if next_url is not None and (not isinstance(next_url, str) or not next_url):
-                raise SyncError("Webshare devolvió un enlace de paginación inválido.")
+                raise SyncError("Webshare returned an invalid pagination link.")
             url, params = next_url, None
         assert expected_count is not None
         if len(proxies) != expected_count:
-            raise SyncError("La lista llegó incompleta; no se actualizará el archivo.")
+            raise SyncError("The proxy list is incomplete; the file will not be updated.")
         return sorted(set(proxies))
     finally:
         if own_client:
@@ -105,9 +105,9 @@ def load_config(path: Path) -> dict[str, object]:
     try:
         config = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise SyncError(f"No se pudo leer el JSON de configuración en {path}.") from exc
+        raise SyncError(f"Could not read the configuration JSON at {path}.") from exc
     if not isinstance(config, dict):
-        raise SyncError("La configuración del plugin debe ser un objeto JSON.")
+        raise SyncError("The plugin configuration must be a JSON object.")
     return config
 
 
@@ -129,7 +129,7 @@ def write_config_atomic(path: Path, config: dict[str, object]) -> None:
             json.load(check)
         os.replace(temp_name, path)
     except (OSError, ValueError, TypeError) as exc:
-        raise SyncError(f"No se pudo escribir de forma segura la configuración en {path}.") from exc
+        raise SyncError(f"Could not safely write the configuration at {path}.") from exc
     finally:
         if temp_name and os.path.exists(temp_name):
             os.unlink(temp_name)
