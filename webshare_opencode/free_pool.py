@@ -1,6 +1,6 @@
 """Optional collector and checker for anonymous public HTTP proxies.
 
-Public proxies are untrusted. This command only probes a caller-selected HTTPS URL
+Public proxies are untrusted. This command only probes a caller-selected HTTP(S) URL
 and never runs as part of the authenticated Webshare synchronization command.
 """
 
@@ -20,7 +20,7 @@ PROXY_SOURCES = (
     "https://raw.githubusercontent.com/ShiftyTR/Proxy-List/master/http.txt",
     "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=10000&country=all&ssl=all&anonymity=all",
 )
-DEFAULT_TEST_URL = "https://api.github.com/zen"
+DEFAULT_TEST_URL = "https://opencode.ai/inference/openai/v1/models"
 USER_AGENT = "webshare-opencode/0.1.0"
 MAX_SOURCE_BYTES = 5_000_000
 MAX_WORKERS = 60
@@ -46,7 +46,9 @@ def fetch_proxy_lists(timeout: float = 15.0) -> list[str]:
     for source in PROXY_SOURCES:
         request = urllib.request.Request(source, headers={"User-Agent": USER_AGENT})
         try:
-            with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
+            with urllib.request.urlopen(
+                request, timeout=timeout, context=context
+            ) as response:
                 content = response.read(MAX_SOURCE_BYTES + 1)
             if len(content) > MAX_SOURCE_BYTES:
                 continue
@@ -60,16 +62,26 @@ def fetch_proxy_lists(timeout: float = 15.0) -> list[str]:
     return sorted(found)
 
 
+def looks_genuine(body: str) -> bool:
+    """Check whether a response resembles the OpenCode models endpoint."""
+    body = body[:2000]
+    return body.lstrip().startswith('{"object":"list"') and "opencode" in body.lower()
+
+
 def test_proxy(proxy: str, test_url: str, timeout: float) -> tuple[str, int] | None:
     """Return proxy and elapsed milliseconds if the HTTPS probe succeeds."""
     proxy_url = f"http://{proxy}"
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url}))
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
+    )
     opener.addheaders = [("User-Agent", USER_AGENT)]
     started = time.monotonic()
     try:
         with opener.open(test_url, timeout=timeout) as response:
-            response.read(256)
+            body = response.read(2000).decode("utf-8", errors="ignore")
             if response.status != 200:
+                return None
+            if "opencode.ai" in test_url and not looks_genuine(body):
                 return None
     except (OSError, urllib.error.URLError, TimeoutError, ValueError):
         return None
@@ -77,7 +89,11 @@ def test_proxy(proxy: str, test_url: str, timeout: float) -> tuple[str, int] | N
 
 
 def test_pool(
-    proxies: list[str], test_url: str, timeout: float, min_working: int, *,
+    proxies: list[str],
+    test_url: str,
+    timeout: float,
+    min_working: int,
+    *,
     max_workers: int = MAX_WORKERS,
 ) -> list[tuple[str, int]]:
     """Probe in bounded batches, stopping once the requested count works."""
@@ -87,7 +103,9 @@ def test_pool(
     for start in range(0, len(candidates), max_workers):
         batch = candidates[start : start + max_workers]
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = [executor.submit(test_proxy, proxy, test_url, timeout) for proxy in batch]
+            futures = [
+                executor.submit(test_proxy, proxy, test_url, timeout) for proxy in batch
+            ]
             for future in concurrent.futures.as_completed(futures):
                 result = future.result()
                 if result is not None:

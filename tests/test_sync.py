@@ -165,6 +165,33 @@ def test_public_proxy_sources_parse_and_deduplicate(monkeypatch: pytest.MonkeyPa
     assert free_pool.fetch_proxy_lists() == ["1.1.1.1:8080", "8.8.8.8:8080"]
 
 
+@pytest.mark.parametrize(
+    ("test_url", "body", "expected"),
+    [
+        (free_pool.DEFAULT_TEST_URL, b'{"object":"list","data":[]}', False),
+        (free_pool.DEFAULT_TEST_URL, b'{"object":"list","data":[{"id":"opencode/free"}]}', True),
+        ("https://example.test/health", b"ok", True),
+    ],
+)
+def test_proxy_validates_genuine_opencode_responses(
+    monkeypatch: pytest.MonkeyPatch, test_url: str, body: bytes, expected: bool
+) -> None:
+    from io import BytesIO
+
+    class Response(BytesIO):
+        status = 200
+
+    class Opener:
+        addheaders: list[tuple[str, str]] = []
+
+        def open(self, *_args: object, **_kwargs: object) -> Response:
+            return Response(body)
+
+    monkeypatch.setattr(free_pool.urllib.request, "build_opener", lambda *_: Opener())
+    result = free_pool.test_proxy("1.1.1.1:80", test_url, 1)
+    assert (result is not None) is expected
+
+
 def test_public_pool_stops_after_minimum_and_sorts_by_latency(monkeypatch: pytest.MonkeyPatch) -> None:
     latency = {"1.1.1.1:80": 8, "8.8.8.8:80": 2, "9.9.9.9:80": 5}
     monkeypatch.setattr(free_pool, "test_proxy", lambda proxy, *_: (proxy, latency[proxy]))
