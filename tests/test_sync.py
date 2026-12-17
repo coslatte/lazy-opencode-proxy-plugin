@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+import json
+import stat
+from pathlib import Path
+
+import httpx
+import pytest
+
+from webshare_opencode.cli import parser, run
+from webshare_opencode.sync import SyncError, fetch_proxies, load_config, proxy_url, write_config_atomic
+
+
+def row(host: str, username: str = "u@ser", password: str = "p:a ss", port: int = 8080) -> dict[str, object]:
+    return {"id": "d-10513", "username": username, "password": password,
+            "proxy_address": host, "port": port, "valid": True, "country_code": "US"}
+
+
+def test_official_response_fields_build_encoded_http_url() -> None:
+    assert proxy_url(row("1.2.3.4")) == "http://u%40ser:p%3Aa%20ss@1.2.3.4:8080"
+
+
+def test_pagination_deduplication_and_stable_order() -> None:
+    requests: list[str] = []
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(str(request.url))
+        if "page=1" in str(request.url):
+            return httpx.Response(200, json={"count": 3, "next": "?mode=direct&page=2&page_size=100",
+                                             "previous": None, "results": [row("2.2.2.2"), row("1.1.1.1")]})
+        return httpx.Response(200, json={"count": 3, "next": None,
+                                         "results": [row("1.1.1.1")]})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        first = fetch_proxies("fake", client=client)
+    assert len(requests) == 2
+    assert first == sorted(set(first))
+    assert len(first) == 2
+
+
+@pytest.mark.parametrize("payload", [
+    {"count": 2, "next": None, "results": [row("1.1.1.1")]},
+    {"count": 1, "next": None, "results": [{"id": "missing fields"}]},
+])
+def test_incomplete_or_invalid_response_rejected(payload: dict[str, object]) -> None:
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=payload))) as client:
+        with pytest.raises(SyncError):
+            fetch_proxies("fake", client=client)
+
+
+def test_http_error_does_not_echo_api_key() -> None:
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(401))) as client:
+        with pytest.raises(SyncError, match="401") as err:
+            fetch_proxies("secret-value", client=client)
+    assert "secret-value" not in str(err.value)
+
+
+def test_preserves_options_and_existing_permissions_atomically(tmp_path: Path) -> None:
+    target = tmp_path / "free-proxy-router.json"
+    other = {"maxRetries": 10, "backoffMs": 1000, "fallbackUrl": "https://example.test", "future": {"v": 1}}
+    target.write_text(json.dumps(other), encoding="utf-8")
+    target.chmod(0o640)
+    config = load_config(target)
+    config.update(httpProxies=["http://u:p@host:80"], httpProxy="http://u:p@host:80")
+    write_config_atomic(target, config)
+    saved = json.loads(target.read_text())
+    assert all(saved[key] == value for key, value in other.items())
+    assert stat.S_IMODE(target.stat().st_mode) == 0o640
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
+def test_new_file_has_restrictive_permissions(tmp_path: Path) -> None:
+    target = tmp_path / "sub" / "free-proxy-router.json"
+    write_config_atomic(target, {"httpProxies": ["http://u:p@host:80"]})
+    assert json.loads(target.read_text())["httpProxies"]
+    assert stat.S_IMODE(target.stat().st_mode) == 0o600
+
+
+def test_new_file_includes_plugin_documented_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import webshare_opencode.cli as cli
+    monkeypatch.setattr(cli, "fetch_proxies", lambda *_: ["http://user:pass@host:80"])
+    args = parser().parse_args(["sync", "--config-dir", str(tmp_path)])
+    run(args, {"WEBSHARE_API_KEY": "fake"})
+    saved = json.loads((tmp_path / "free-proxy-router.json").read_text())
+    assert saved["httpProxy"] == saved["httpProxies"][0]
+    assert {key: saved[key] for key in ("alwaysOnProxy", "maxRetries", "backoffMs", "maxBackoffMs")} == {
+        "alwaysOnProxy": False, "maxRetries": 8, "backoffMs": 1000, "maxBackoffMs": 15000,
+    }
+
+
+def test_dry_run_and_check_do_not_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import webshare_opencode.cli as cli
+    target = tmp_path / "free-proxy-router.json"
+    target.write_text('{"maxRetries":5}\n', encoding="utf-8")
+    before = target.read_bytes()
+    monkeypatch.setattr(cli, "fetch_proxies", lambda *_: ["http://user:pass@host:80"])
+    for flag in ("--dry-run", "--check"):
+        args = parser().parse_args(["sync", "--config-dir", str(tmp_path), flag])
+        assert run(args, {"WEBSHARE_API_KEY": "fake"}) == 0
+        assert target.read_bytes() == before
+
+
+def test_empty_response_does_not_destroy_existing_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import webshare_opencode.cli as cli
+    target = tmp_path / "free-proxy-router.json"
+    target.write_text('{"httpProxies":["existing"]}\n', encoding="utf-8")
+    monkeypatch.setattr(cli, "fetch_proxies", lambda *_: [])
+    args = parser().parse_args(["sync", "--config-dir", str(tmp_path)])
+    with pytest.raises(SyncError):
+        run(args, {"WEBSHARE_API_KEY": "fake"})
+    assert json.loads(target.read_text())["httpProxies"] == ["existing"]
+
+
+def test_missing_api_key_is_clear(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import webshare_opencode.cli as cli
+    monkeypatch.setattr(cli, "fetch_proxies", lambda *_: pytest.fail("must not call API"))
+    args = parser().parse_args(["sync", "--config-dir", str(tmp_path)])
+    with pytest.raises(SyncError, match="WEBSHARE_API_KEY"):
+        run(args, {})
+
+
+def test_sync_help_contains_examples(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        parser().parse_args(["sync", "--help"])
+    assert exc.value.code == 0
+    assert "--dry-run" in capsys.readouterr().out
