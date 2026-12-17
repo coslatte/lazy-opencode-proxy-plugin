@@ -68,9 +68,12 @@ The tool writes the proxy list to `httpProxies` and preserves other settings in 
 ## Commands
 
 ```sh
+uv run lazy-opencode-proxy
 uv run webshare-opencode sync --help
 uv run webshare-opencode free-pool --help
 ```
+
+`lazy-opencode-proxy` opens the TUI, with tabs for Webshare synchronization and the public proxy pool. The Webshare key field is masked and is not saved; it is prefilled from `WEBSHARE_API_KEY` when that variable is set. Enter the OpenCode configuration directory on Windows. Use Preview or Validate before Sync now to avoid writing an unintended configuration.
 
 `sync` fetches the authenticated Webshare list and does not test proxy connectivity. It follows the API's pagination links and leaves the existing file unchanged if the list is empty, incomplete, or invalid.
 

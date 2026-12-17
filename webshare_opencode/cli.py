@@ -8,7 +8,13 @@ import sys
 from pathlib import Path
 
 from .free_pool import DEFAULT_TEST_URL, fetch_proxy_lists, test_pool
-from .sync import SyncError, default_config_dir, fetch_proxies, load_config, write_config_atomic
+from .sync import (
+    SyncError,
+    default_config_dir,
+    fetch_proxies,
+    load_config,
+    write_config_atomic,
+)
 
 
 def parser() -> argparse.ArgumentParser:

@@ -86,7 +86,7 @@ def test_proxy(proxy: str, test_url: str, timeout: float) -> tuple[str, int] | N
     except (OSError, urllib.error.URLError, TimeoutError, ValueError):
         return None
     return proxy, int((time.monotonic() - started) * 1000)
-
+`
 
 def test_pool(
     proxies: list[str],

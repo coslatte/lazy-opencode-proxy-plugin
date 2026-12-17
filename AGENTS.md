@@ -8,6 +8,8 @@
 - Run `uv run webshare-opencode sync --dry-run` before writing the configuration. A normal sync updates `httpProxies` in `free-proxy-router.json` and preserves the other settings.
 - The CLI's default configuration directory is Linux-specific. On other platforms, identify the user's OpenCode configuration directory and pass it using `--config-dir`.
 - The separate `free-pool` command uses unauthenticated public proxies. Explain that they are untrusted and keep this command distinct from authenticated Webshare synchronization.
+- The Textual interface is launched with `lazy-opencode-proxy`. Keep its operations delegated to the existing sync and public-pool functions; do not duplicate their HTTP or configuration policy.
+- Keep the Webshare API key masked and in memory in the TUI. Never include it in status messages or output.
 
 ## Python environment
 
