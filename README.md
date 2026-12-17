@@ -1,73 +1,89 @@
 # webshare-opencode
 
-A local CLI that synchronizes Webshare proxies with the [opencode-free-proxy-router](https://github.com/shukoilab/opencode-free-proxy-router) plugin. Requires Python 3.11 or newer.
+`webshare-opencode` synchronizes Webshare proxies into the configuration file used by the [opencode-free-proxy-router](https://github.com/shukoilab/opencode-free-proxy-router) OpenCode plugin. The `sync` command connects to Webshare. The separate `free-pool` command can collect and check public HTTP proxies.
 
-## Installation
+Requires Python 3.11 or newer. This repository uses [uv](https://docs.astral.sh/uv/) to create the environment and install the project and its dependencies.
 
-From a checkout of this project:
+## Install
+
+Install `uv` first by following its [official installation instructions](https://docs.astral.sh/uv/getting-started/installation/). Then, from the root of a checkout of this repository, run the script for your operating system. It installs the project, runtime dependencies, and test dependencies into `.venv`.
+
+### Linux
 
 ```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
+bash scripts/install.sh
 ```
 
-To run the tests, install `python -m pip install '.[test]'` and run `pytest`.
+### Windows PowerShell
 
-## API key
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1
+```
 
-Create an API key in the Webshare dashboard and export it in your shell. Do not pass the key as a command-line argument:
+The scripts run `uv sync --locked --all-extras`. To install manually instead, run that command from the repository root.
+
+## Configure Webshare
+
+1. Create an API key in the [Webshare dashboard](https://proxy.webshare.io/).
+2. Set the key in your shell. Do not put it in a command-line argument or commit it to a file.
+
+Linux:
 
 ```sh
 export WEBSHARE_API_KEY='your-key'
 ```
 
-Use `--api-key-env NAME` to select a different environment variable. The tool does not print or persist the API key. Proxy credentials are written to the plugin's JSON configuration, which is created with `0600` permissions; restrict access to the configuration directory.
+Windows PowerShell:
 
-## Usage
+```powershell
+$env:WEBSHARE_API_KEY = 'your-key'
+```
+
+## Install and configure the router
+
+Install and enable the [opencode-free-proxy-router](https://github.com/shukoilab/opencode-free-proxy-router) plugin by following its instructions. This repository does not install OpenCode or the plugin; it writes the router's `free-proxy-router.json` configuration file.
+
+On Linux, the default file is `$XDG_CONFIG_HOME/opencode/free-proxy-router.json`, or `~/.config/opencode/free-proxy-router.json` when `XDG_CONFIG_HOME` is unset. On Windows or when using a custom OpenCode config directory, pass that directory with `--config-dir`.
+
+Run a preview first, then synchronize:
+
+Linux:
 
 ```sh
-webshare-opencode sync
-webshare-opencode sync --config-dir ~/.config/opencode
-webshare-opencode sync --dry-run
-webshare-opencode sync --check
-webshare-opencode sync --mode backbone --check
-webshare-opencode sync --show-proxies
-webshare-opencode sync --help
-webshare-opencode free-pool --help
+uv run webshare-opencode sync --dry-run
+uv run webshare-opencode sync
 ```
 
-The default Linux destination is `$XDG_CONFIG_HOME/opencode/free-proxy-router.json`, or `~/.config/opencode/free-proxy-router.json` when `XDG_CONFIG_HOME` is unset. `--dry-run` fetches the list and summarizes the proposed update without writing. `--check` queries the API and validates the local JSON without changing it. `--show-proxies` explicitly reveals the full URLs, including credentials.
+Windows PowerShell:
 
-Example normal output:
-
-```text
-Configuration synchronized: /home/user/.config/opencode/free-proxy-router.json
-Proxies: 25 | Webshare mode: direct
+```powershell
+uv run webshare-opencode sync --config-dir '<OpenCode config directory>' --dry-run
+uv run webshare-opencode sync --config-dir '<OpenCode config directory>'
 ```
 
-## Webshare data and limitations
+The tool writes the proxy list to `httpProxies` and preserves other settings in the JSON file. If the file does not exist, it creates it with the router's documented defaults. Use `--mode backbone` for a Webshare plan that requires backbone mode. To use a different environment variable for the API key, pass `--api-key-env NAME`.
 
-The CLI uses the official `GET https://proxy.webshare.io/api/v2/proxy/list/` endpoint, authenticated with `Authorization: Token <API key>`. It follows each `next` link and validates the result count before changing the file. The API paginates using `page` and `page_size`; Webshare documents a limit of 60 proxy-list requests per minute and asks clients to wait 60 seconds after HTTP 429. Manual synchronization sends one request per page.
+`--dry-run` shows the proposed update without writing. `--check` fetches the list and validates the current JSON without writing. `--show-proxies` prints full proxy URLs, including credentials; use it only when you intend to reveal those credentials in your terminal output.
 
-The default `direct` mode converts the documented `username`, `password`, `proxy_address`, and `port` fields into `http://username:password@host:port`, URL-encoding the username and password components. Select `--mode backbone` for plans that require backbone mode. Both modes produce HTTP proxy URLs for the plugin. The tool does not test proxy connectivity.
-
-An existing configuration must be a valid JSON object. Only `httpProxies` is updated; all other options, including `httpProxy`, are preserved. The plugin documents `httpProxy` as required only when `httpProxies` is absent, so the pool is configured without changing that field. If the file does not exist, it is created with `httpProxies` and the plugin's documented defaults (`alwaysOnProxy: false`, `maxRetries: 8`, `backoffMs: 1000`, `maxBackoffMs: 15000`). An empty list, incomplete response, or error stops the update without replacing the existing file. Writes use a temporary file in the same directory and an atomic replacement; existing file permissions are preserved.
-
-There is no interactive authentication, proxy connectivity testing in `sync`, scheduled task, or automatic refresh. The default config path assumes Linux; use `--config-dir` on other platforms.
-
-## Public proxy pool
-
-The optional `free-pool` subcommand downloads public HTTP proxy lists, tests them concurrently over HTTPS, and writes the proxies that respond:
+## Commands
 
 ```sh
-webshare-opencode free-pool
-webshare-opencode free-pool --min-working 8 --timeout 6
-webshare-opencode free-pool --test-url https://api.github.com/zen
-webshare-opencode free-pool --out ./my-config.json
-webshare-opencode free-pool --list-only
+uv run webshare-opencode sync --help
+uv run webshare-opencode free-pool --help
 ```
 
-This mode is separate from `sync` and does not require an API key. It requires the requested `--min-working` count (6 by default); otherwise it leaves the file unchanged. It updates only `httpProxies`, preserves `httpProxy` and other settings, and uses atomic writes with restrictive permissions for new files. `--list-only` prints the verified public proxy addresses without writing the configuration. When the test URL contains `opencode.ai`, a 200 response must include the expected OpenCode models-list markers; other test URLs are checked for a 200 status only.
+`sync` fetches the authenticated Webshare list and does not test proxy connectivity. It follows the API's pagination links and leaves the existing file unchanged if the list is empty, incomplete, or invalid.
 
-Public proxies are operated by third parties and are untrusted. The probe sends a credential-free GET request to the selected test URL through each candidate proxy. TLS is verified for HTTPS URLs, but the proxy operator can see your exit IP and connection destination. Change `--test-url` only to an endpoint you control or trust. Do not use this pool for private traffic. The tool does not schedule automatic runs.
+`free-pool` does not use a Webshare API key. It retrieves public proxy lists, tests them against an HTTP(S) URL, and writes the working proxies when it finds the requested minimum (6 by default). If the test URL contains `opencode.ai`, a successful response must include the expected OpenCode models-list markers; other test URLs are checked for HTTP 200 only. `--list-only` prints working proxy URLs without writing the configuration.
+
+Public proxies are run by third parties and are untrusted. The default probe sends a credential-free request to `https://opencode.ai/inference/openai/v1/models`. The proxy operator can see your exit IP and connection destination. Use `--test-url` only with a URL you control or trust, and do not use public proxies for private traffic.
+
+Both commands update only `httpProxies`, preserve other JSON settings, and use an atomic file replacement. New configuration files are created with restrictive permissions where supported. Proxy credentials from Webshare are stored in the router configuration, so restrict access to that file.
+
+## Development
+
+The installer includes test dependencies. Run the test suite with:
+
+```sh
+uv run pytest
+```
