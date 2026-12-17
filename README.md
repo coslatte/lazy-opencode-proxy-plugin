@@ -1,4 +1,4 @@
-# webshare-opencode
+# lazy-opencode-proxy-plugin
 
 `webshare-opencode` synchronizes Webshare proxies into the configuration file used by the [opencode-free-proxy-router](https://github.com/shukoilab/opencode-free-proxy-router) OpenCode plugin. The `sync` command connects to Webshare. The separate `free-pool` command can collect and check public HTTP proxies.
 
