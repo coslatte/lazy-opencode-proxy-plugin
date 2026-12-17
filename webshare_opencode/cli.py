@@ -53,7 +53,6 @@ def run(args: argparse.Namespace, environ: dict[str, str] | None = None) -> int:
     if not proxies:
         raise SyncError("Webshare devolvió cero proxies; se conserva la configuración existente.")
     config["httpProxies"] = proxies
-    config["httpProxy"] = proxies[0]
     if is_new:
         config.update({"alwaysOnProxy": False, "maxRetries": 8, "backoffMs": 1000, "maxBackoffMs": 15000})
     if args.show_proxies:

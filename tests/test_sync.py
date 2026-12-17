@@ -25,7 +25,7 @@ def test_pagination_deduplication_and_stable_order() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(str(request.url))
         if "page=1" in str(request.url):
-            return httpx.Response(200, json={"count": 3, "next": "?mode=direct&page=2&page_size=100",
+            return httpx.Response(200, json={"count": 3, "next": "?mode=direct&page=2&page_size=25",
                                              "previous": None, "results": [row("2.2.2.2"), row("1.1.1.1")]})
         return httpx.Response(200, json={"count": 3, "next": None,
                                          "results": [row("1.1.1.1")]})
@@ -53,18 +53,36 @@ def test_http_error_does_not_echo_api_key() -> None:
     assert "secret-value" not in str(err.value)
 
 
-def test_preserves_options_and_existing_permissions_atomically(tmp_path: Path) -> None:
+def test_preserves_options_permissions_and_uses_atomic_replace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import webshare_opencode.sync as sync
     target = tmp_path / "free-proxy-router.json"
     other = {"maxRetries": 10, "backoffMs": 1000, "fallbackUrl": "https://example.test", "future": {"v": 1}}
     target.write_text(json.dumps(other), encoding="utf-8")
     target.chmod(0o640)
     config = load_config(target)
     config.update(httpProxies=["http://u:p@host:80"], httpProxy="http://u:p@host:80")
+    replace = sync.os.replace
+    replaced_from: list[Path] = []
+    def record_replace(source: str | bytes, destination: str | bytes) -> None:
+        replaced_from.append(Path(source))
+        replace(source, destination)
+    monkeypatch.setattr(sync.os, "replace", record_replace)
     write_config_atomic(target, config)
     saved = json.loads(target.read_text())
     assert all(saved[key] == value for key, value in other.items())
     assert stat.S_IMODE(target.stat().st_mode) == 0o640
     assert not list(tmp_path.glob(".*.tmp"))
+    assert len(replaced_from) == 1
+    assert replaced_from[0].parent == target.parent
+
+
+def test_malformed_existing_config_is_not_overwritten(tmp_path: Path) -> None:
+    target = tmp_path / "free-proxy-router.json"
+    original = b'{broken json\n'
+    target.write_bytes(original)
+    with pytest.raises(SyncError):
+        load_config(target)
+    assert target.read_bytes() == original
 
 
 def test_new_file_has_restrictive_permissions(tmp_path: Path) -> None:
@@ -80,7 +98,7 @@ def test_new_file_includes_plugin_documented_defaults(tmp_path: Path, monkeypatc
     args = parser().parse_args(["sync", "--config-dir", str(tmp_path)])
     run(args, {"WEBSHARE_API_KEY": "fake"})
     saved = json.loads((tmp_path / "free-proxy-router.json").read_text())
-    assert saved["httpProxy"] == saved["httpProxies"][0]
+    assert "httpProxy" not in saved
     assert {key: saved[key] for key in ("alwaysOnProxy", "maxRetries", "backoffMs", "maxBackoffMs")} == {
         "alwaysOnProxy": False, "maxRetries": 8, "backoffMs": 1000, "maxBackoffMs": 15000,
     }
@@ -96,6 +114,20 @@ def test_dry_run_and_check_do_not_write(tmp_path: Path, monkeypatch: pytest.Monk
         args = parser().parse_args(["sync", "--config-dir", str(tmp_path), flag])
         assert run(args, {"WEBSHARE_API_KEY": "fake"}) == 0
         assert target.read_bytes() == before
+
+
+def test_sync_does_not_change_existing_primary_proxy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import webshare_opencode.cli as cli
+    target = tmp_path / "free-proxy-router.json"
+    primary = "http://existing:secret@host:80"
+    target.write_text(json.dumps({"httpProxy": primary, "maxRetries": 4}), encoding="utf-8")
+    monkeypatch.setattr(cli, "fetch_proxies", lambda *_: ["http://new:secret@host:81"])
+    args = parser().parse_args(["sync", "--config-dir", str(tmp_path)])
+    run(args, {"WEBSHARE_API_KEY": "fake"})
+    saved = json.loads(target.read_text())
+    assert saved["httpProxy"] == primary
+    assert saved["maxRetries"] == 4
+    assert saved["httpProxies"] == ["http://new:secret@host:81"]
 
 
 def test_empty_response_does_not_destroy_existing_list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

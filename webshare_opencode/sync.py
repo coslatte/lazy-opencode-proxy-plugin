@@ -12,7 +12,7 @@ from urllib.parse import quote, urljoin, urlsplit
 import httpx
 
 API_URL = "https://proxy.webshare.io/api/v2/proxy/list/"
-PAGE_SIZE = 100
+PAGE_SIZE = 25
 TIMEOUT = httpx.Timeout(connect=10.0, read=30.0, write=10.0, pool=10.0)
 
 
