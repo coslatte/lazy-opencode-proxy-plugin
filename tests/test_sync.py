@@ -9,6 +9,7 @@ import pytest
 
 from webshare_opencode.cli import parser, run
 from webshare_opencode.sync import SyncError, fetch_proxies, load_config, proxy_url, write_config_atomic
+import webshare_opencode.free_pool as free_pool
 
 
 def row(host: str, username: str = "u@ser", password: str = "p:a ss", port: int = 8080) -> dict[str, object]:
@@ -154,3 +155,44 @@ def test_sync_help_contains_examples(capsys: pytest.CaptureFixture[str]) -> None
         parser().parse_args(["sync", "--help"])
     assert exc.value.code == 0
     assert "--dry-run" in capsys.readouterr().out
+
+
+def test_public_proxy_sources_parse_and_deduplicate(monkeypatch: pytest.MonkeyPatch) -> None:
+    from io import BytesIO
+    monkeypatch.setattr(free_pool, "PROXY_SOURCES", ("https://one.test/list", "https://two.test/list"))
+    monkeypatch.setattr(free_pool.urllib.request, "urlopen", lambda *a, **k: BytesIO(
+        b"8.8.8.8:8080\n127.0.0.1:80\ninvalid:123\n8.8.8.8:8080\n1.1.1.1:8080\n"))
+    assert free_pool.fetch_proxy_lists() == ["1.1.1.1:8080", "8.8.8.8:8080"]
+
+
+def test_public_pool_stops_after_minimum_and_sorts_by_latency(monkeypatch: pytest.MonkeyPatch) -> None:
+    latency = {"1.1.1.1:80": 8, "8.8.8.8:80": 2, "9.9.9.9:80": 5}
+    monkeypatch.setattr(free_pool, "test_proxy", lambda proxy, *_: (proxy, latency[proxy]))
+    result = free_pool.test_pool(list(latency), "https://example.test", 1, 2, max_workers=3)
+    assert result == [("8.8.8.8:80", 2), ("9.9.9.9:80", 5)]
+
+
+def test_free_pool_updates_only_http_proxies_and_preserves_options(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import webshare_opencode.cli as cli
+    target = tmp_path / "free-proxy-router.json"
+    target.write_text(json.dumps({"httpProxy": "http://keep:me@host:80", "maxRetries": 3, "fallbackUrl": "https://fallback.test"}))
+    monkeypatch.setattr(cli, "fetch_proxy_lists", lambda: ["1.1.1.1:80"])
+    monkeypatch.setattr(cli, "test_pool", lambda *args: [("1.1.1.1:80", 12)])
+    args = parser().parse_args(["free-pool", "--out", str(target), "--min-working", "1"])
+    assert run(args) == 0
+    saved = json.loads(target.read_text())
+    assert saved == {"httpProxy": "http://keep:me@host:80", "maxRetries": 3,
+                     "fallbackUrl": "https://fallback.test", "httpProxies": ["http://1.1.1.1:80"]}
+
+
+def test_free_pool_requires_minimum_before_writing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import webshare_opencode.cli as cli
+    target = tmp_path / "free-proxy-router.json"
+    original = b'{"maxRetries":3}\n'
+    target.write_bytes(original)
+    monkeypatch.setattr(cli, "fetch_proxy_lists", lambda: ["1.1.1.1:80"])
+    monkeypatch.setattr(cli, "test_pool", lambda *args: [("1.1.1.1:80", 12)])
+    args = parser().parse_args(["free-pool", "--out", str(target), "--min-working", "2"])
+    with pytest.raises(SyncError):
+        run(args)
+    assert target.read_bytes() == original
